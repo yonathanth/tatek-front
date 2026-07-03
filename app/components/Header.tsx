@@ -22,9 +22,9 @@ export default function Header() {
           </button>
           <Link
             href="/"
-            className="font-headline text-2xl font-black uppercase tracking-tighter text-primary"
+            className="text-2xl sm:text-3xl font-black uppercase italic tracking-tighter text-customBlue"
           >
-            TATEK
+            TATEK GYM
           </Link>
         </div>
 

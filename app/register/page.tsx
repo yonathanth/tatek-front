@@ -3,8 +3,8 @@
 import { Suspense, useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { potentialCustomersApi } from "@/lib/api";
-import { SiteNav } from "../components/SiteNav";
-import { SiteFooter } from "../components/SiteFooter";
+import Header from "@/components/muscle/Header";
+import Footer from "@/components/muscle/Footer";
 
 function RegisterContent() {
   const router = useRouter();
@@ -83,13 +83,13 @@ function RegisterContent() {
   };
 
   return (
-    <div className="bg-background text-on-background font-body selection:bg-primary selection:text-on-primary">
-      <SiteNav />
+    <div className="bg-black text-white font-jost">
+      <Header />
 
-      <main className="flex w-full flex-col pt-20">
-        <section className="bg-background py-16 md:py-20">
+      <main className="flex w-full flex-col pt-24 md:pt-32">
+        <section className="bg-black py-16 md:py-20">
           <div className="mx-auto w-full max-w-[1440px] px-6">
-            <div className="mx-auto max-w-2xl bg-surface p-10">
+            <div className="mx-auto max-w-2xl bg-[#111111] p-10 border border-white/10">
               <div className="mb-10">
                 <p className="text-xs font-black uppercase italic tracking-widest text-primary">
                   Your details
@@ -105,12 +105,12 @@ function RegisterContent() {
             <form className="flex flex-col gap-6" onSubmit={handleSubmit}>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <label className="flex flex-col gap-2">
-                  <span className="text-xs font-black uppercase tracking-widest text-white/60">
+                  <span className="text-xs font-bold uppercase tracking-widest text-white/60">
                     Full Name
                   </span>
                   <div className="relative">
                     <input
-                      className="h-12 w-full border-2 border-primary/10 bg-background px-4 text-white placeholder-white/30 transition-all focus:border-primary focus:outline-none"
+                      className="h-12 w-full border border-white/20 bg-black px-4 text-white placeholder-white/30 transition-all focus:border-customBlue focus:outline-none"
                       placeholder="e.g. Abebe Bikila"
                       type="text"
                       name="fullName"
@@ -270,7 +270,7 @@ function RegisterContent() {
         </section>
       </main>
 
-      <SiteFooter />
+      <Footer />
 
       {/* Success popup – redirects to home */}
       {success && (

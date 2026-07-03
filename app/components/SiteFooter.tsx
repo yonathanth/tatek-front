@@ -17,7 +17,7 @@ export function SiteFooter() {
         <div className="grid grid-cols-1 gap-16 md:grid-cols-4">
           <div className="md:col-span-2">
             <div className="mb-8 text-4xl font-black uppercase italic tracking-tighter text-primary">
-              Tatek Gym
+              TATEK GYM
             </div>
             <p className="max-w-sm text-sm font-medium uppercase italic leading-relaxed text-white/40">
               Elite performance facility dedicated to physical excellence and
@@ -76,7 +76,7 @@ export function SiteFooter() {
                 Sunday: {OPENING_HOURS_HUMAN.sunday}
               </p>
               <p className="mt-5 text-xs font-black uppercase tracking-widest text-white/40">
-                © {currentYear} Tatek Gym
+                © {currentYear} TATEK GYM
               </p>
               <Link
                 href="/admin/login"

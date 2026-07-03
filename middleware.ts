@@ -7,16 +7,6 @@ const publicAdminRoutes = ['/admin/login'];
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   
-  // Redirect root to admin login
-  if (pathname === '/') {
-    return NextResponse.redirect(new URL('/admin/login', request.url));
-  }
-  
-  // Block all public routes except admin
-  if (!pathname.startsWith('/admin') && !pathname.startsWith('/_next') && !pathname.startsWith('/api')) {
-    return NextResponse.redirect(new URL('/admin/login', request.url));
-  }
-  
   // Only apply to /admin routes
   if (!pathname.startsWith('/admin')) {
     return NextResponse.next();
@@ -35,13 +25,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    '/',
-    '/about',
-    '/services',
-    '/contact',
-    '/faq',
-    '/register',
-    '/admin/:path*'
-  ],
+  matcher: ['/admin/:path*'],
 };

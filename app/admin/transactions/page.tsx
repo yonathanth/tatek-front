@@ -1,11 +1,12 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, rgb } from 'pdf-lib';
 import {
   transactionsApi,
   Transaction,
   TransactionType,
+  TransactionStats,
   PaginatedResponse,
 } from '@/lib/api';
 import DataTable, { Pagination, type Column } from '@/components/admin/DataTable';
@@ -44,39 +45,63 @@ function isInflow(type: TransactionType): boolean {
   return type === 'income' || type === 'positive_return';
 }
 
-type DatePreset = 'daily' | 'this_week' | 'this_month' | 'this_year' | 'custom';
+type ExportRangePreset = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom';
+type FilterRangePreset = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom';
 
-function toYmd(d: Date): string {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
+function toDateInputValue(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }
 
-function startOfWeekMonday(d: Date): Date {
-  const copy = new Date(d);
-  copy.setHours(0, 0, 0, 0);
-  const day = copy.getDay(); // 0=Sun..6=Sat
-  const diff = (day + 6) % 7; // Monday => 0
-  copy.setDate(copy.getDate() - diff);
-  return copy;
+function getRangeFromPreset(preset: ExportRangePreset): { startDate?: string; endDate?: string } {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  if (preset === 'daily') {
+    const day = toDateInputValue(today);
+    return { startDate: day, endDate: day };
+  }
+
+  if (preset === 'weekly') {
+    const dayOfWeek = today.getDay();
+    const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+    const weekStart = new Date(today);
+    weekStart.setDate(today.getDate() + mondayOffset);
+    return { startDate: toDateInputValue(weekStart), endDate: toDateInputValue(today) };
+  }
+
+  if (preset === 'monthly') {
+    const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+    return { startDate: toDateInputValue(monthStart), endDate: toDateInputValue(today) };
+  }
+
+  const yearStart = new Date(today.getFullYear(), 0, 1);
+  return { startDate: toDateInputValue(yearStart), endDate: toDateInputValue(today) };
 }
 
 export default function TransactionsPage() {
   const [transactions, setTransactions] = useState<PaginatedResponse<Transaction> | null>(null);
+  const [stats, setStats] = useState<TransactionStats | null>(null);
+  const [filteredCardTotals, setFilteredCardTotals] = useState<{
+    income: number;
+    outflows: number;
+    net: number;
+  } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [typeFilter, setTypeFilter] = useState<string>('');
-  const [datePreset, setDatePreset] = useState<DatePreset>('daily');
-  const [customStartDate, setCustomStartDate] = useState('');
-  const [customEndDate, setCustomEndDate] = useState('');
-  const [summaryTotals, setSummaryTotals] = useState<{ income: number; outflows: number; net: number }>({
-    income: 0,
-    outflows: 0,
-    net: 0,
-  });
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [filterRangePreset, setFilterRangePreset] = useState<FilterRangePreset>('custom');
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [showExportFilterModal, setShowExportFilterModal] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [pendingExportFormat, setPendingExportFormat] = useState<'pdf' | 'excel' | null>(null);
+  const [exportRangePreset, setExportRangePreset] = useState<ExportRangePreset>('monthly');
+  const [exportStartDate, setExportStartDate] = useState('');
+  const [exportEndDate, setExportEndDate] = useState('');
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const limit = 10;
 
@@ -88,50 +113,15 @@ export default function TransactionsPage() {
     }).format(amount);
   };
 
-  const getEffectiveDateRange = useCallback((): { startDate?: string; endDate?: string } => {
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
-
-    if (datePreset === 'custom') {
-      return {
-        startDate: customStartDate || undefined,
-        endDate: customEndDate || undefined,
-      };
-    }
-
-    if (datePreset === 'daily') {
-      const ymd = toYmd(now);
-      return { startDate: ymd, endDate: ymd };
-    }
-
-    if (datePreset === 'this_week') {
-      const start = startOfWeekMonday(now);
-      return { startDate: toYmd(start), endDate: toYmd(now) };
-    }
-
-    if (datePreset === 'this_month') {
-      const start = new Date(now.getFullYear(), now.getMonth(), 1);
-      return { startDate: toYmd(start), endDate: toYmd(now) };
-    }
-
-    if (datePreset === 'this_year') {
-      const start = new Date(now.getFullYear(), 0, 1);
-      return { startDate: toYmd(start), endDate: toYmd(now) };
-    }
-
-    return {};
-  }, [customEndDate, customStartDate, datePreset]);
-
   const fetchTransactions = useCallback(async () => {
     try {
       setIsLoading(true);
-      const { startDate, endDate } = getEffectiveDateRange();
       const data = await transactionsApi.getAll({
         page,
         limit,
         transactionType: (typeFilter as TransactionType) || undefined,
-        startDate,
-        endDate,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
       });
       setTransactions(data);
     } catch (err) {
@@ -139,11 +129,45 @@ export default function TransactionsPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [page, typeFilter, getEffectiveDateRange]);
+  }, [page, typeFilter, startDate, endDate]);
 
-  const fetchSummaryTotals = useCallback(async () => {
+  const fetchAllTransactionsByFilter = useCallback(
+    async (options?: {
+      transactionType?: TransactionType;
+      startDate?: string;
+      endDate?: string;
+    }): Promise<Transaction[]> => {
+      const all: Transaction[] = [];
+      const pageLimit = 100;
+      let pageNum = 1;
+      let hasMore = true;
+
+      while (hasMore) {
+        const res = await transactionsApi.getAll({
+          page: pageNum,
+          limit: pageLimit,
+          transactionType: options?.transactionType,
+          startDate: options?.startDate,
+          endDate: options?.endDate,
+        });
+        all.push(...res.data);
+        hasMore = res.data.length === pageLimit && pageNum * pageLimit < res.meta.total;
+        pageNum++;
+      }
+
+      return all;
+    },
+    [],
+  );
+
+  const fetchFilteredCardTotals = useCallback(async () => {
     try {
-      const allTx = await fetchAllTransactionsForExport();
+      const allTx = await fetchAllTransactionsByFilter({
+        transactionType: (typeFilter as TransactionType) || undefined,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+      });
+
       const totals = allTx.reduce(
         (acc, tx) => {
           if (isInflow(tx.type)) {
@@ -153,27 +177,40 @@ export default function TransactionsPage() {
           }
           return acc;
         },
-        { income: 0, outflows: 0, net: 0 }
+        { income: 0, outflows: 0, net: 0 },
       );
       totals.net = totals.income - totals.outflows;
-      setSummaryTotals(totals);
+      setFilteredCardTotals(totals);
     } catch (err) {
-      console.error('Failed to fetch summary totals:', err);
+      console.error('Failed to fetch filtered card totals:', err);
+      setFilteredCardTotals(null);
     }
-  }, [typeFilter, datePreset, customStartDate, customEndDate]);
+  }, [fetchAllTransactionsByFilter, typeFilter, startDate, endDate]);
+
+  const fetchStats = useCallback(async () => {
+    try {
+      const data = await transactionsApi.getStats({
+        transactionType: (typeFilter as TransactionType) || undefined,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+      });
+      setStats(data);
+    } catch (err) {
+      console.error('Failed to fetch stats:', err);
+    }
+  }, [typeFilter, startDate, endDate]);
 
   useEffect(() => {
     fetchTransactions();
   }, [fetchTransactions]);
 
   useEffect(() => {
-    fetchSummaryTotals();
-  }, [fetchSummaryTotals]);
+    fetchStats();
+  }, [fetchStats]);
 
   useEffect(() => {
-    // Changing presets should reset paging.
-    setPage(1);
-  }, [datePreset]);
+    fetchFilteredCardTotals();
+  }, [fetchFilteredCardTotals]);
 
   const formatDate = (date: string) => {
     return new Date(date).toLocaleDateString('en-GB', {
@@ -288,48 +325,49 @@ export default function TransactionsPage() {
     e.preventDefault();
     setPage(1);
     fetchTransactions();
+    fetchStats();
   };
 
-  const fetchAllTransactionsForExport = async (): Promise<Transaction[]> => {
-    const all: Transaction[] = [];
-    const pageLimit = 100; // API enforces max 100
-    let pageNum = 1;
-    let hasMore = true;
-    const { startDate, endDate } = getEffectiveDateRange();
-    while (hasMore) {
-      const res = await transactionsApi.getAll({
-        page: pageNum,
-        limit: pageLimit,
-        transactionType: (typeFilter as TransactionType) || undefined,
-        startDate,
-        endDate,
-      });
-      all.push(...res.data);
-      hasMore = res.data.length === pageLimit && pageNum * pageLimit < res.meta.total;
-      pageNum++;
-    }
-    return all;
+  const handleMainRangePresetChange = (preset: FilterRangePreset) => {
+    setFilterRangePreset(preset);
+    if (preset === 'custom') return;
+    const range = getRangeFromPreset(preset);
+    setStartDate(range.startDate || '');
+    setEndDate(range.endDate || '');
+    setPage(1);
   };
 
-  const buildFilterSummary = (): string => {
+  const fetchAllTransactionsForExport = async (
+    exportDateRange?: { startDate?: string; endDate?: string },
+  ): Promise<Transaction[]> => {
+    return fetchAllTransactionsByFilter({
+      transactionType: (typeFilter as TransactionType) || undefined,
+      startDate: exportDateRange?.startDate || undefined,
+      endDate: exportDateRange?.endDate || undefined,
+    });
+  };
+
+  const buildFilterSummary = (exportDateRange?: { startDate?: string; endDate?: string }): string => {
     const parts: string[] = [];
     if (typeFilter) {
       parts.push(`Type: ${TRANSACTION_TYPE_LABELS[typeFilter as TransactionType] ?? typeFilter}`);
     } else {
       parts.push('Type: All');
     }
-    const { startDate, endDate } = getEffectiveDateRange();
-    if (startDate || endDate) {
-      parts.push(`Date: ${startDate || '...'} -> ${endDate || '...'}`);
+    if (exportDateRange?.startDate || exportDateRange?.endDate) {
+      parts.push(`Date: ${exportDateRange.startDate || '...'} -> ${exportDateRange.endDate || '...'}`);
     }
     return parts.length ? parts.join(' | ') : 'All filters';
   };
 
-  const handleExport = async (format: 'pdf' | 'excel') => {
+  const handleExport = async (
+    format: 'pdf' | 'excel',
+    exportDateRange?: { startDate?: string; endDate?: string },
+  ) => {
     setExporting(true);
     setShowExportMenu(false);
     try {
-      const allTx = await fetchAllTransactionsForExport();
+      const allTx = await fetchAllTransactionsForExport(exportDateRange);
       const exportTotals = allTx.reduce(
         (acc, tx) => {
           if (isInflow(tx.type)) {
@@ -342,7 +380,7 @@ export default function TransactionsPage() {
         { income: 0, expense: 0, net: 0 }
       );
       exportTotals.net = exportTotals.income - exportTotals.expense;
-      const filterSummary = buildFilterSummary();
+      const filterSummary = buildFilterSummary(exportDateRange);
       const now = new Date();
       const generatedAt = formatDateTimeForExport(now);
       const filenameBase = `finance-export-${now.toISOString().slice(0, 10)}`;
@@ -379,8 +417,8 @@ export default function TransactionsPage() {
         triggerDownload(blob, `${filenameBase}.csv`);
       } else {
         const pdfDoc = await PDFDocument.create();
-        const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-        const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+        const font = await pdfDoc.embedStandardFont('Helvetica');
+        const fontBold = await pdfDoc.embedStandardFont('Helvetica-Bold');
         const pageWidth = 842;
         const pageHeight = 595;
         const margin = 50;
@@ -472,7 +510,7 @@ export default function TransactionsPage() {
         drawTableHeader(y);
         y -= headerHeight + 5;
 
-        allTx.forEach((tx, index) => {
+        allTx.forEach((tx) => {
           if (y < margin + rowHeight) {
             pdfPage = pdfDoc.addPage([pageWidth, pageHeight]);
             y = pageHeight - margin;
@@ -524,6 +562,41 @@ export default function TransactionsPage() {
     }
   };
 
+  const openExportFilterModal = (format: 'pdf' | 'excel') => {
+    const defaultRange = getRangeFromPreset('monthly');
+    setShowExportMenu(false);
+    setPendingExportFormat(format);
+    setExportRangePreset('monthly');
+    setExportStartDate(defaultRange.startDate || '');
+    setExportEndDate(defaultRange.endDate || '');
+    setShowExportFilterModal(true);
+  };
+
+  const handleExportRangePresetChange = (preset: ExportRangePreset) => {
+    setExportRangePreset(preset);
+    if (preset === 'custom') return;
+    const range = getRangeFromPreset(preset);
+    setExportStartDate(range.startDate || '');
+    setExportEndDate(range.endDate || '');
+  };
+
+  const handleConfirmExport = async () => {
+    if (!pendingExportFormat) return;
+    if (!exportStartDate || !exportEndDate) {
+      window.alert('Please select both start and end dates for export.');
+      return;
+    }
+    if (exportStartDate > exportEndDate) {
+      window.alert('Start date cannot be after end date.');
+      return;
+    }
+    setShowExportFilterModal(false);
+    await handleExport(pendingExportFormat, {
+      startDate: exportStartDate,
+      endDate: exportEndDate,
+    });
+  };
+
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
@@ -562,7 +635,7 @@ export default function TransactionsPage() {
             >
               <button
                 type="button"
-                onClick={() => handleExport('pdf')}
+                onClick={() => openExportFilterModal('pdf')}
                 disabled={exporting}
                 className="w-full px-4 py-2 text-left text-white hover:bg-surface-dark-lighter transition-colors flex items-center gap-2 disabled:opacity-60"
                 role="menuitem"
@@ -572,7 +645,7 @@ export default function TransactionsPage() {
               </button>
               <button
                 type="button"
-                onClick={() => handleExport('excel')}
+                onClick={() => openExportFilterModal('excel')}
                 disabled={exporting}
                 className="w-full px-4 py-2 text-left text-white hover:bg-surface-dark-lighter transition-colors flex items-center gap-2 disabled:opacity-60"
                 role="menuitem"
@@ -585,18 +658,18 @@ export default function TransactionsPage() {
         </div>
       </div>
 
-      {/* Filters */}
+      {/* Filter Bar */}
       <div className="bg-surface-dark rounded-xl border border-surface-dark-lighter p-4">
-        <form onSubmit={handleFilter} className="flex flex-col sm:flex-row gap-4">
+        <form onSubmit={handleFilter} className="flex flex-col xl:flex-row gap-4">
           <select
-            value={datePreset}
-            onChange={(e) => setDatePreset(e.target.value as DatePreset)}
-            className="h-10 px-4 bg-surface-dark-lighter border border-surface-dark-lighter rounded-lg text-white focus:outline-none focus:border-primary/50 transition-colors"
+            value={filterRangePreset}
+            onChange={(e) => handleMainRangePresetChange(e.target.value as FilterRangePreset)}
+            className="h-10 px-4 bg-surface-dark-lighter border border-surface-dark-lighter rounded-lg text-white focus:outline-none focus:border-primary/50 transition-colors xl:min-w-[150px]"
           >
             <option value="daily">Daily</option>
-            <option value="this_week">This week</option>
-            <option value="this_month">This month</option>
-            <option value="this_year">This year</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+            <option value="yearly">Yearly</option>
             <option value="custom">Custom</option>
           </select>
           <select
@@ -605,7 +678,7 @@ export default function TransactionsPage() {
               setTypeFilter(e.target.value);
               setPage(1);
             }}
-            className="h-10 px-4 bg-surface-dark-lighter border border-surface-dark-lighter rounded-lg text-white focus:outline-none focus:border-primary/50 transition-colors"
+            className="h-10 px-4 bg-surface-dark-lighter border border-surface-dark-lighter rounded-lg text-white focus:outline-none focus:border-primary/50 transition-colors xl:min-w-[170px]"
           >
             <option value="">All Types</option>
             <option value="income">Income</option>
@@ -615,36 +688,34 @@ export default function TransactionsPage() {
           </select>
           <input
             type="date"
-            value={datePreset === 'custom' ? customStartDate : ''}
+            value={startDate}
             onChange={(e) => {
-              setDatePreset('custom');
-              setCustomStartDate(e.target.value);
+              setFilterRangePreset('custom');
+              setStartDate(e.target.value);
               setPage(1);
             }}
             placeholder="From Date"
-            className="h-10 px-4 bg-surface-dark-lighter border border-surface-dark-lighter rounded-lg text-white focus:outline-none focus:border-primary/50 transition-colors"
-            disabled={datePreset !== 'custom'}
+            className="h-10 px-4 bg-surface-dark-lighter border border-surface-dark-lighter rounded-lg text-white focus:outline-none focus:border-primary/50 transition-colors xl:min-w-[170px]"
           />
           <input
             type="date"
-            value={datePreset === 'custom' ? customEndDate : ''}
+            value={endDate}
             onChange={(e) => {
-              setDatePreset('custom');
-              setCustomEndDate(e.target.value);
+              setFilterRangePreset('custom');
+              setEndDate(e.target.value);
               setPage(1);
             }}
             placeholder="To Date"
-            className="h-10 px-4 bg-surface-dark-lighter border border-surface-dark-lighter rounded-lg text-white focus:outline-none focus:border-primary/50 transition-colors"
-            disabled={datePreset !== 'custom'}
+            className="h-10 px-4 bg-surface-dark-lighter border border-surface-dark-lighter rounded-lg text-white focus:outline-none focus:border-primary/50 transition-colors xl:min-w-[170px]"
           />
-          {(typeFilter || datePreset !== 'daily' || customStartDate || customEndDate) && (
+          {(typeFilter || startDate || endDate) && (
             <button
               type="button"
               onClick={() => {
                 setTypeFilter('');
-                setDatePreset('daily');
-                setCustomStartDate('');
-                setCustomEndDate('');
+                setStartDate('');
+                setEndDate('');
+                setFilterRangePreset('custom');
                 setPage(1);
               }}
               className="h-10 px-4 bg-surface-dark-lighter text-white/60 rounded-lg hover:text-white transition-colors"
@@ -656,31 +727,138 @@ export default function TransactionsPage() {
             type="submit"
             className="h-10 px-6 bg-primary text-black font-medium rounded-lg hover:bg-primary/90 transition-colors"
           >
-            Filter
+            Apply Filter
           </button>
         </form>
       </div>
 
-      {/* Stats Grid (affected by date filters) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      {/* Stats Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatsCard
           title="Total Income"
-          value={formatCurrency(summaryTotals.income)}
+          value={formatCurrency(filteredCardTotals?.income ?? stats?.totalIncome ?? 0)}
           icon="trending_up"
           color="green"
         />
         <StatsCard
           title="Total Outflows"
-          value={formatCurrency(summaryTotals.outflows)}
+          value={formatCurrency(filteredCardTotals?.outflows ?? stats?.totalOutflows ?? 0)}
           icon="trending_down"
           color="red"
         />
         <StatsCard
           title="Net Profit"
-          value={formatCurrency(summaryTotals.net)}
+          value={formatCurrency(filteredCardTotals?.net ?? stats?.netProfit ?? 0)}
           icon="account_balance"
           color="primary"
         />
+        <StatsCard
+          title="This Month"
+          value={formatCurrency(stats?.thisMonthIncome || 0)}
+          icon="calendar_month"
+          color="blue"
+          trend={
+            stats
+              ? {
+                  value: calculateChange(
+                    stats.thisMonthIncome,
+                    stats.lastMonthIncome
+                  ),
+                  isPositive:
+                    stats.thisMonthIncome >= stats.lastMonthIncome,
+                }
+              : undefined
+          }
+        />
+      </div>
+
+      {/* Summary Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {/* This Month Overview */}
+        <div className="bg-surface-dark rounded-xl border border-surface-dark-lighter p-6">
+          <h2 className="text-white font-semibold mb-4">This Month</h2>
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="size-10 rounded-full bg-emerald-500/10 flex items-center justify-center text-emerald-400">
+                  <span className="material-symbols-outlined">arrow_downward</span>
+                </div>
+                <span className="text-white/80">Income</span>
+              </div>
+              <span className="text-emerald-400 font-semibold">
+                {formatCurrency(stats?.thisMonthIncome || 0)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="size-10 rounded-full bg-red-500/10 flex items-center justify-center text-red-400">
+                  <span className="material-symbols-outlined">arrow_upward</span>
+                </div>
+                <span className="text-white/80">Outflows</span>
+              </div>
+              <span className="text-red-400 font-semibold">
+                {formatCurrency(stats?.thisMonthOutflows || 0)}
+              </span>
+            </div>
+            <div className="border-t border-surface-dark-lighter pt-4 flex items-center justify-between">
+              <span className="text-white font-medium">Net</span>
+              <span
+                className={`font-bold text-lg ${
+                  (stats?.thisMonthIncome || 0) - (stats?.thisMonthOutflows || 0) >= 0
+                    ? 'text-emerald-400'
+                    : 'text-red-400'
+                }`}
+              >
+                {formatCurrency(
+                  (stats?.thisMonthIncome || 0) - (stats?.thisMonthOutflows || 0)
+                )}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Last Month Overview */}
+        <div className="bg-surface-dark rounded-xl border border-surface-dark-lighter p-6">
+          <h2 className="text-white font-semibold mb-4">Last Month</h2>
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="size-10 rounded-full bg-emerald-500/10 flex items-center justify-center text-emerald-400">
+                  <span className="material-symbols-outlined">arrow_downward</span>
+                </div>
+                <span className="text-white/80">Income</span>
+              </div>
+              <span className="text-emerald-400 font-semibold">
+                {formatCurrency(stats?.lastMonthIncome || 0)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="size-10 rounded-full bg-red-500/10 flex items-center justify-center text-red-400">
+                  <span className="material-symbols-outlined">arrow_upward</span>
+                </div>
+                <span className="text-white/80">Outflows</span>
+              </div>
+              <span className="text-red-400 font-semibold">
+                {formatCurrency(stats?.lastMonthOutflows || 0)}
+              </span>
+            </div>
+            <div className="border-t border-surface-dark-lighter pt-4 flex items-center justify-between">
+              <span className="text-white font-medium">Net</span>
+              <span
+                className={`font-bold text-lg ${
+                  (stats?.lastMonthIncome || 0) - (stats?.lastMonthOutflows || 0) >= 0
+                    ? 'text-emerald-400'
+                    : 'text-red-400'
+                }`}
+              >
+                {formatCurrency(
+                  (stats?.lastMonthIncome || 0) - (stats?.lastMonthOutflows || 0)
+                )}
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Transactions Table */}
@@ -700,6 +878,91 @@ export default function TransactionsPage() {
           />
         )}
       </div>
+
+      {showExportFilterModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-lg bg-surface-dark border border-surface-dark-lighter rounded-xl p-6 space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-white text-lg font-semibold">Export Date Range</h3>
+                <p className="text-white/60 text-sm mt-1">
+                  Choose a date filter for the {pendingExportFormat === 'pdf' ? 'PDF' : 'CSV'} export.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowExportFilterModal(false)}
+                className="text-white/60 hover:text-white"
+                aria-label="Close export filter modal"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {(['daily', 'weekly', 'monthly', 'yearly', 'custom'] as ExportRangePreset[]).map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => handleExportRangePresetChange(preset)}
+                  className={`h-10 rounded-lg border text-sm font-medium capitalize transition-colors ${
+                    exportRangePreset === preset
+                      ? 'bg-primary text-black border-primary'
+                      : 'bg-surface-dark-lighter text-white border-surface-dark-lighter hover:border-primary/50'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <label className="text-white/70 text-sm">Start Date</label>
+                <input
+                  type="date"
+                  value={exportStartDate}
+                  onChange={(e) => {
+                    setExportRangePreset('custom');
+                    setExportStartDate(e.target.value);
+                  }}
+                  className="w-full h-10 px-4 bg-surface-dark-lighter border border-surface-dark-lighter rounded-lg text-white focus:outline-none focus:border-primary/50 transition-colors"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-white/70 text-sm">End Date</label>
+                <input
+                  type="date"
+                  value={exportEndDate}
+                  onChange={(e) => {
+                    setExportRangePreset('custom');
+                    setExportEndDate(e.target.value);
+                  }}
+                  className="w-full h-10 px-4 bg-surface-dark-lighter border border-surface-dark-lighter rounded-lg text-white focus:outline-none focus:border-primary/50 transition-colors"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowExportFilterModal(false)}
+                className="h-10 px-4 rounded-lg bg-surface-dark-lighter text-white/80 hover:text-white transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmExport}
+                disabled={exporting}
+                className="h-10 px-5 rounded-lg bg-primary text-black font-medium hover:bg-primary/90 transition-colors disabled:opacity-60"
+              >
+                {exporting ? 'Exporting...' : 'Export'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

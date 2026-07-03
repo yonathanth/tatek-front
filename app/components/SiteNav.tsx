@@ -31,9 +31,9 @@ export function SiteNav() {
         <div className="mx-auto flex max-w-[1440px] items-center justify-between">
           <Link
             href="/"
-            className="text-2xl font-black italic tracking-tighter uppercase text-primary"
+            className="text-2xl font-black uppercase italic tracking-tighter text-primary"
           >
-            Tatek Gym
+            TATEK GYM
           </Link>
 
           <div className="hidden items-center gap-10 md:flex">

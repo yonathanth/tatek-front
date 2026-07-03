@@ -49,7 +49,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
           <div className="p-5 border-b border-surface-dark-lighter">
             <Link href="/admin/dashboard" className="flex items-center" onClick={onClose}>
               <div>
-              <span className="text-white font-bold text-lg">Tatek Gym</span>
+              <span className="text-white font-black uppercase italic tracking-tighter text-lg">TATEK GYM</span>
                 <p className="text-white/60 text-xs">Admin Panel</p>
               </div>
             </Link>
@@ -82,7 +82,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
           {/* Branding */}
           <div className="p-4 border-t border-surface-dark-lighter">
             <Link href="/admin/dashboard" className="flex items-center" onClick={onClose}>
-              <span className="text-white font-bold text-lg">Tatek Gym</span>
+              <span className="text-white font-black uppercase italic tracking-tighter text-lg">TATEK GYM</span>
             </Link>
           </div>
         </div>
