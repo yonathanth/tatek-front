@@ -1,6 +1,4 @@
 'use client'
-import { useTranslations } from "next-intl";
-
 
 export type Service = {
     title: string;

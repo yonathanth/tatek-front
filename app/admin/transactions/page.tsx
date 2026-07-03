@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { PDFDocument, rgb } from 'pdf-lib';
+import { PDFDocument } from 'pdf-lib';
+import { StandardFonts } from 'pdf-lib/cjs/api/StandardFonts';
 import {
   transactionsApi,
   Transaction,
@@ -417,8 +418,8 @@ export default function TransactionsPage() {
         triggerDownload(blob, `${filenameBase}.csv`);
       } else {
         const pdfDoc = await PDFDocument.create();
-        const font = await pdfDoc.embedStandardFont('Helvetica');
-        const fontBold = await pdfDoc.embedStandardFont('Helvetica-Bold');
+        const font = await pdfDoc.embedStandardFont(StandardFonts.Helvetica);
+        const fontBold = await pdfDoc.embedStandardFont(StandardFonts.HelveticaBold);
         const pageWidth = 842;
         const pageHeight = 595;
         const margin = 50;
@@ -452,7 +453,7 @@ export default function TransactionsPage() {
             y,
             size,
             font: bold ? fontBold : font,
-            color: rgb(0, 0, 0),
+            color: { type: 'RGB', red: 0, green: 0, blue: 0 },
           });
           y -= lineHeight + 2;
         };
@@ -494,14 +495,14 @@ export default function TransactionsPage() {
               y: startY - headerHeight,
               width: colWidths[i],
               height: headerHeight,
-              color: rgb(0.878, 0.878, 0.878),
+              color: { type: 'RGB', red: 0.878, green: 0.878, blue: 0.878 },
             });
             pdfPage.drawText(sanitizeText(h.header), {
               x: x + 5,
               y: startY - headerHeight + 8,
               size: 9,
               font: fontBold,
-              color: rgb(0, 0, 0),
+              color: { type: 'RGB', red: 0, green: 0, blue: 0 },
             });
             x += colWidths[i];
           });
@@ -543,7 +544,7 @@ export default function TransactionsPage() {
               y: y - rowHeight + 5,
               size: 8,
               font,
-              color: rgb(0, 0, 0),
+              color: { type: 'RGB', red: 0, green: 0, blue: 0 },
             });
             x += colWidths[i];
           });
