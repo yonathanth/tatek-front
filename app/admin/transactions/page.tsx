@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, rgb } from 'pdf-lib';
 import { StandardFonts } from 'pdf-lib/cjs/api/StandardFonts';
 import {
   transactionsApi,
