@@ -734,7 +734,19 @@ export default function TransactionsPage() {
       </div>
 
       {/* Stats Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <StatsCard
+          title="Today's Income"
+          value={formatCurrency(stats?.last7Days?.[0]?.income || 0)}
+          icon="today"
+          color="green"
+        />
+        <StatsCard
+          title="Today's Net"
+          value={formatCurrency((stats?.last7Days?.[0]?.income || 0) - (stats?.last7Days?.[0]?.outflows || 0))}
+          icon="account_balance_wallet"
+          color="primary"
+        />
         <StatsCard
           title="Total Income"
           value={formatCurrency(filteredCardTotals?.income ?? stats?.totalIncome ?? 0)}
@@ -752,24 +764,6 @@ export default function TransactionsPage() {
           value={formatCurrency(filteredCardTotals?.net ?? stats?.netProfit ?? 0)}
           icon="account_balance"
           color="primary"
-        />
-        <StatsCard
-          title="This Month"
-          value={formatCurrency(stats?.thisMonthIncome || 0)}
-          icon="calendar_month"
-          color="blue"
-          trend={
-            stats
-              ? {
-                  value: calculateChange(
-                    stats.thisMonthIncome,
-                    stats.lastMonthIncome
-                  ),
-                  isPositive:
-                    stats.thisMonthIncome >= stats.lastMonthIncome,
-                }
-              : undefined
-          }
         />
       </div>
 
