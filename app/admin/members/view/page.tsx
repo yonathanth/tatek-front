@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect, use } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useEffect, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   membersApi,
@@ -16,12 +16,7 @@ import {
 } from '@/lib/api';
 import SmsSendModal from '@/components/admin/SmsSendModal';
 
-interface Props {
-  params: Promise<{ id: string }>;
-}
-
-export default function MemberDetailPage({ params }: Props) {
-  const { id } = use(params);
+function MemberDetailPage({ id }: { id: string }) {
   const router = useRouter();
   const [member, setMember] = useState<Member | null>(null);
   const [attendance, setAttendance] = useState<PaginatedResponse<Attendance> | null>(null);
@@ -653,7 +648,16 @@ export default function MemberDetailPage({ params }: Props) {
   );
 }
 
+/** The id comes from ?id=, so one built page serves every record. Keyed, so moving between records starts fresh. */
+function FromQuery() {
+  const id = useSearchParams().get('id') ?? '';
+  return <MemberDetailPage key={id} id={id} />;
+}
 
-
-
-
+export default function Page() {
+  return (
+    <Suspense fallback={null}>
+      <FromQuery />
+    </Suspense>
+  );
+}
